@@ -6,6 +6,7 @@ import pickle
 from PIL import Image
 
 dataset_path = 'Atendence_test_dataset'
+
 embeddings = []
 names = []
 
@@ -21,35 +22,53 @@ def resize_image(image, max_width=1000):
 
 for person_name in os.listdir(dataset_path):
     person_folder = os.path.join(dataset_path, person_name)
+
     if not os.path.isdir(person_folder):
         continue
-    
-    person_embeddings = []
+
     for img_name in os.listdir(person_folder):
+
         img_path = os.path.join(person_folder, img_name)
+
         if not img_name.lower().endswith(('.jpg', '.jpeg', '.png')):
             continue
 
         image = face_recognition.load_image_file(img_path)
         image = resize_image(image)
 
-        face_locations = face_recognition.face_locations(image, model='hog')
+        face_locations = face_recognition.face_locations(
+            image,
+            number_of_times_to_upsample=1,
+            model='hog'
+        )
+
         if len(face_locations) == 0:
             print(f"No face found in {img_path}")
             continue
 
-        encodings = face_recognition.face_encodings(image, face_locations)
-        person_embeddings.extend(encodings)
+        encodings = face_recognition.face_encodings(
+            image,
+            face_locations,
+            num_jitters=2
+        )
 
-    if person_embeddings:
-        avg_embedding = np.mean(person_embeddings, axis=0)
-        embeddings.append(avg_embedding)
-        names.append(person_name)
-        print(f"Processed {person_name}")
+        for encoding in encodings:
+            embeddings.append(encoding)
+            names.append(person_name)
 
+        print(f"Processed {person_name} - {img_name}")
+
+# Convert to numpy
 embeddings = np.array(embeddings).astype('float32')
+
+# 🔥 IMPORTANT: Normalize embeddings
+faiss.normalize_L2(embeddings)
+
 dimension = embeddings.shape[1]
-index = faiss.IndexFlatL2(dimension)
+
+# Use Inner Product for normalized embeddings (Better)
+index = faiss.IndexFlatIP(dimension)
+
 index.add(embeddings)
 
 faiss.write_index(index, 'faces.index')
@@ -57,4 +76,5 @@ faiss.write_index(index, 'faces.index')
 with open('names.pkl', 'wb') as f:
     pickle.dump(names, f)
 
-print("Enrollment complete:", names)
+print("Enrollment complete.")
+print("Total embeddings:", len(embeddings))
